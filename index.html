@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Video Creator Toolkit</title>
+<style>
+:root{--bg:#12131a;--panel:#1b1d27;--line:#2e3140;--text:#eef0f6;--muted:#9a9fb2;--accent:#8b7cff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:24px 16px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+h1{font-size:1.5rem;margin:0}
+p{color:var(--muted)}
+input,select,button{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 14px}
+button{cursor:pointer}
+button:hover,.on{border-color:var(--accent)}
+.on{background:var(--accent);color:#12131a;font-weight:600}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input{width:100%;margin:6px 0 16px}
+nav,.actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0;white-space:pre-wrap}
+.card button{display:block;margin-top:12px;background:var(--bg)}
+.scene{border-left:6px solid var(--accent)}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>AI Video Creator Toolkit</h1>
+  <select id="lang" aria-label="Language"><option value="en">English</option><option value="ru">Русский</option></select>
+</header>
+<p id="intro"></p>
+<label for="topic" id="label"></label>
+<input id="topic">
+<nav id="tabs"></nav>
+<div class="actions">
+  <button id="gen" class="on"></button>
+  <button id="txt"></button>
+</div>
+<div id="out" aria-live="polite"></div>
+</main>
+
+<script>
+const L = {
+en:{
+ intro:"Type a topic, pick a section and press Generate. This version uses built-in templates, not AI.",
+ label:"Your video topic", ph:"for example: sneaker care",
+ tabs:["Ideas","Script","Prompts","Storyboard"],
+ gen:"Generate", txt:"Download .txt", copy:"Copy", copied:"Copied", need:"Type a topic first.",
+ ideas:[
+  "3 mistakes everyone makes with {t}",
+  "I tried {t} for 7 days. Here is what happened",
+  "Before and after: {t}",
+  "What nobody tells you about {t}",
+  "{t}: cheap vs expensive",
+  "A beginner’s guide to {t} in 30 seconds",
+  "Myth or truth? Testing popular advice on {t}",
+  "POV: your first day with {t}"],
+ hooks:["Stop scrolling if you care about {t}.","You are probably doing {t} wrong.","Nobody told me this about {t}."],
+ script:"Hook (0–3 s):\n{h}\n\nProblem (3–10 s):\nMost people start with {t} and make the same mistake.\n\nSolution (10–25 s):\nDo these three things: [tip 1], [tip 2], [tip 3].\n\nCall to action (25–30 s):\nSave this video and follow for more."
+},
+ru:{
+ intro:"Напишите тему, выберите раздел и нажмите «Создать». Эта версия работает на готовых шаблонах, без ИИ.",
+ label:"Тема видео", ph:"например: уход за кроссовками",
+ tabs:["Идеи","Сценарий","Промпты","Раскадровка"],
+ gen:"Создать", txt:"Скачать .txt", copy:"Копировать", copied:"Скопировано", need:"Сначала напишите тему.",
+ ideas:[
+  "3 ошибки, которые делают все. Тема: {t}",
+  "Я 7 дней изучал тему «{t}». Вот что вышло",
+  "До и после: {t}",
+  "О чём молчат, когда говорят про «{t}»",
+  "{t}: дёшево против дорого",
+  "Гид для новичка за 30 секунд: {t}",
+  "Миф или правда? Проверяем советы на тему «{t}»",
+  "POV: твой первый день. Тема: {t}"],
+ hooks:["Не листай, если тебе интересна тема «{t}».","Скорее всего, ты ошибаешься в теме «{t}».","Мне никто этого не говорил про «{t}»."],
+ script:"Хук (0–3 с):\n{h}\n\nПроблема (3–10 с):\nБольшинство начинает разбираться в теме «{t}» и делает одну и ту же ошибку.\n\nРешение (10–25 с):\nСделай три вещи: [совет 1], [совет 2], [совет 3].\n\nПризыв (25–30 с):\nСохрани видео и подпишись."
+}};
+
+// Image and video prompts stay in English: most AI generators understand it best
+const scenes = [
+ {en:"Hook",ru:"Хук",time:"0–3",shot:"extreme close-up",move:"fast push-in"},
+ {en:"Problem",ru:"Проблема",time:"3–10",shot:"medium shot of a frustrated person",move:"handheld camera"},
+ {en:"Solution",ru:"Решение",time:"10–25",shot:"top-down shot of hands demonstrating",move:"slow slide"},
+ {en:"Call to action",ru:"Призыв",time:"25–30",shot:"confident person looking at camera",move:"slow zoom out"}];
+
+const image = (s,t) => `${s.shot}, topic: ${t}, vertical 9:16, cinematic lighting, sharp focus, no text`;
+const video = (s,t) => `${s.shot}, topic: ${t}, ${s.move}, natural motion, vertical 9:16`;
+
+const $ = id => document.getElementById(id);
+let tab = 0, results = [];
+
+function draw(){
+  const x = L[$("lang").value];
+  document.documentElement.lang = $("lang").value;
+  $("intro").textContent = x.intro;
+  $("label").textContent = x.label;
+  $("topic").placeholder = x.ph;
+  $("gen").textContent = x.gen;
+  $("txt").textContent = x.txt;
+  $("tabs").innerHTML = "";
+  x.tabs.forEach((name,i)=>{
+    const b = document.createElement("button");
+    b.textContent = name;
+    if(i===tab) b.className = "on";
+    b.onclick = ()=>{tab=i; results=[]; draw(); show();};
+    $("tabs").append(b);
+  });
+}
+
+function generate(){
+  const lang = $("lang").value, x = L[lang], t = $("topic").value.trim();
+  if(!t){ results=[]; $("out").textContent = x.need; return; }
+  const fill = s => s.replaceAll("{t}", ()=>t);
+  const pick = list => [...list].sort(()=>Math.random()-0.5);
+  if(tab===0) results = pick(x.ideas).slice(0,5).map(fill);
+  if(tab===1) results = [fill(x.script.replace("{h}", pick(x.hooks)[0]))];
+  if(tab===2) results = scenes.map(s=>`${s[lang]}\n\nImage: ${image(s,t)}\n\nVideo: ${video(s,t)}`);
+  if(tab===3) results = scenes.map((s,i)=>`${i+1}. ${s[lang]} (${s.time} s)\n${s.shot}\n${s.move}`);
+  show();
+}
+
+function show(){
+  const x = L[$("lang").value];
+  $("out").innerHTML = "";
+  results.forEach(text=>{
+    const card = document.createElement("div");
+    card.className = tab===3 ? "card scene" : "card";
+    card.textContent = text;
+    const b = document.createElement("button");
+    b.textContent = x.copy;
+    b.onclick = ()=>navigator.clipboard.writeText(text).then(()=>b.textContent=x.copied);
+    card.append(b);
+    $("out").append(card);
+  });
+}
+
+$("gen").onclick = generate;
+$("topic").onkeydown = e => { if(e.key==="Enter") generate(); };
+$("lang").onchange = ()=>{ draw(); results.length ? generate() : $("out").innerHTML=""; };
+$("txt").onclick = ()=>{
+  if(!results.length) return;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([results.join("\n\n---\n\n")],{type:"text/plain;charset=utf-8"}));
+  a.download = "video-toolkit.txt";
+  a.click();
+};
+draw();
+</script>
+</body>
+</html>
